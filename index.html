@@ -2251,10 +2251,15 @@ return baseline(rawRecord,Date.now());
             showToast('🗑️ Producto eliminado de todos los dispositivos');
         }
 
-        function openEditCustomProductModal(id) {
+        async function openEditCustomProductModal(id) {
             const allCustoms = getMergedCustomProducts();
             const target = allCustoms.find(p => p.id === id);
             if (!target) return;
+            let originalImage = target.imageUrl || '';
+            if (originalImage.startsWith('sr-image:')) {
+                try { originalImage = await window.fetchDeferredImage(originalImage); }
+                catch(e) { showToast('No se pudo cargar la foto original. Inténtalo de nuevo.'); return; }
+            }
 
             document.getElementById('editingProductId').value = target.id;
             document.getElementById('productModalTitle').textContent = 'Editar aviso subido';
@@ -2273,8 +2278,8 @@ return baseline(rawRecord,Date.now());
             document.getElementById('formStockStatus').title = 'Para cambiar el stock, utiliza los botones de aviso del producto';
             document.getElementById('formStockStatus').value = target.userVote === 'missing' ? 'missing' : 'seen';
             document.getElementById('formDesc').value = target.description || '';
-            document.getElementById('formImageUrl').value = (target.imageUrl && !target.imageUrl.startsWith('data:')) ? target.imageUrl : '';
-            uploadedImageDataUrl = (target.imageUrl && target.imageUrl.startsWith('data:')) ? target.imageUrl : '';
+            document.getElementById('formImageUrl').value = (originalImage && !originalImage.startsWith('data:')) ? originalImage : '';
+            uploadedImageDataUrl = (originalImage && originalImage.startsWith('data:')) ? originalImage : '';
             document.getElementById('fileUploadLabel').textContent = uploadedImageDataUrl ? '✅ Foto actual' : 'Cambiar foto';
 
             document.getElementById('productModal').classList.remove('hidden');
@@ -3012,7 +3017,7 @@ function closeHowItWorksModal() {
                 return `
                     <div class="bg-white rounded-2xl border ${p.isRecentUpload ? 'border-amber-300 ring-1 ring-amber-200/60' : 'border-slate-200'} overflow-hidden shadow-sm flex flex-col">
                         <div class="relative h-40 bg-white flex items-center justify-center p-3 border-b border-slate-100">
-                            <img src="${esc(safeImage(p.imageUrl))}" alt="${esc(p.title)}" loading="lazy" class="max-h-full max-w-full object-contain rounded-lg" onerror="this.onerror=null;this.src=${jsArg(safeImage(p.fallbackImg))};">
+                            <img src="${esc(safeImage(p.imageUrl))}" data-sr-image="${esc(String(p.imageUrl || '').startsWith('sr-image:') ? p.imageUrl : '')}" alt="${esc(p.title)}" loading="lazy" class="max-h-full max-w-full object-contain rounded-lg" onerror="this.onerror=null;this.src=${jsArg(safeImage(p.fallbackImg))};">
                             <div class="absolute top-2 left-2 flex items-center gap-1">
                                 <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md ${badge.badge}">${esc(p.supermarket)}</span>
                                 ${newBadgeHtml}
@@ -3105,7 +3110,7 @@ function closeHowItWorksModal() {
                 return `
                     <div class="bg-white rounded-2xl border ${cardBorderClass} overflow-hidden shadow-sm flex flex-col">
                         <div class="relative h-40 bg-white flex items-center justify-center p-3 border-b border-slate-100">
-                            <img src="${esc(safeImage(p.imageUrl))}" alt="${esc(p.title)}" loading="lazy" class="max-h-full max-w-full object-contain rounded-lg" onerror="this.onerror=null;this.src=${jsArg(safeImage(p.fallbackImg))};">
+                            <img src="${esc(safeImage(p.imageUrl))}" data-sr-image="${esc(String(p.imageUrl || '').startsWith('sr-image:') ? p.imageUrl : '')}" alt="${esc(p.title)}" loading="lazy" class="max-h-full max-w-full object-contain rounded-lg" onerror="this.onerror=null;this.src=${jsArg(safeImage(p.fallbackImg))};">
                             <div class="absolute top-2 left-2 flex items-center gap-1">
                                 <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md ${badge.badge}">${esc(p.supermarket)}</span>
                                 ${originBadgeHtml}
@@ -3670,11 +3675,30 @@ function closeHowItWorksModal() {
             setInterval(()=>{if(!document.hidden) refreshPrivateCatalog().catch(console.warn);},300000);
             document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPrivateCatalog().catch(console.warn);});
         }
+        const deferredImages = new Map();
+        let imageActive=0; const imageQueue=[];
+        function drainImages(){while(imageActive<4&&imageQueue.length){imageActive++;const job=imageQueue.shift();job().finally(()=>{imageActive--;drainImages();});}}
+        window.fetchDeferredImage = function(ref){
+            if(deferredImages.has(ref))return deferredImages.get(ref);
+            const promise=new Promise((resolve,reject)=>{imageQueue.push(async()=>{try{
+                const [,name,encoded]=ref.split(':');const user=await requireUser();
+                const response=await fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},body:JSON.stringify({name,imageId:decodeURIComponent(encoded)})});
+                const result=await response.json();if(!response.ok||!result.imageUrl)throw Error('Imagen no disponible');resolve(result.imageUrl);
+            }catch(e){reject(e);}});drainImages();});
+            deferredImages.set(ref,promise);promise.catch(()=>{if(deferredImages.get(ref)===promise)deferredImages.delete(ref);});
+            if(deferredImages.size>60)deferredImages.delete(deferredImages.keys().next().value);
+            return promise;
+        };
+        function loadVisibleImage(img){const ref=img.dataset.srImage;if(!ref)return;window.fetchDeferredImage(ref).then(url=>{if(img.isConnected&&img.dataset.srImage===ref)img.src=safeImage(url);}).catch(()=>{if(img.isConnected)img.src='logo.jpg.webp';});}
+        const imageObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting){imageObserver.unobserve(entry.target);loadVisibleImage(entry.target);}}},{rootMargin:'200px'}):null;
+        function scanImages(){document.querySelectorAll('img[data-sr-image]:not([data-sr-observed])').forEach(img=>{if(!img.dataset.srImage)return;img.dataset.srObserved='1';if(imageObserver)imageObserver.observe(img);else loadVisibleImage(img);});}
+        new MutationObserver(records=>{for(const record of records){for(const node of record.removedNodes){if(imageObserver&&node.nodeType===1){if(node.matches('img[data-sr-observed]'))imageObserver.unobserve(node);node.querySelectorAll('img[data-sr-observed]').forEach(img=>imageObserver.unobserve(img));}}}scanImages();}).observe(document.body,{childList:true,subtree:true});scanImages();
+
         let refreshQueue=Promise.resolve();
         function refreshPrivateCatalog(){
             const job=refreshQueue.catch(()=>{}).then(async()=>{
                 const user=await requireUser(), token=await user.getIdToken();
-                async function load(name){let after=null,items=[],total=0;do{const response=await fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({name,after})});const page=await response.json();if(!response.ok)throw Error(page.error||'Error de lectura');items.push(...page.items);total=page.total||0;after=page.next;}while(after);return {items,total};}
+                async function load(name){let after=null,items=[],total=0;do{const response=await fetch('/api/read',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({name,after,metadataOnly:true})});const page=await response.json();if(!response.ok)throw Error(page.error||'Error de lectura');items.push(...page.items);total=page.total||0;after=page.next;}while(after);return {items,total};}
                 const [v,o,c,r]=await Promise.all(['stock_votes','official_catalog_offers','custom_products','city_requests'].map(load));
                 if(auth.currentUser?.uid!==user.uid)return;
                 cloudVotes=Object.fromEntries(v.items.filter(x=>x.record).map(x=>[x.id,x.record]));cloudOfficialOffers=o.items;cloudCustomProducts=c.items;cloudCityRequests=r.items;cityRequestTotal=r.total;hasLoadedOfficialSnap=hasLoadedCustomSnap=true;saveCloudFastCache();window.rebuildCatalogFromCurrentState?.();window.renderRequestedCitiesSummary?.();window.renderAdminLists?.();
