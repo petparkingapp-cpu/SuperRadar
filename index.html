@@ -12,11 +12,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SuperRadar</title>
 
-    <!-- Vercel Web Analytics para sitios HTML estáticos -->
-    <script>
-        window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-    </script>
-    <script defer src="/_vercel/insights/script.js"></script>
+    <!-- Analítica opcional: las etiquetas no se descargan sin consentimiento -->
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- FontAwesome Icons -->
@@ -298,7 +294,9 @@
                 <span class="font-bold text-slate-600">SuperRadar España</span>
                 <span class="block sm:inline sm:ml-1">· Radar colaborativo de stock en supermercados</span>
             </div>
-            <div class="flex items-center justify-center gap-4">
+            <div class="flex flex-wrap items-center justify-center gap-4">
+                <a href="/legal.html" class="hover:text-emerald-700 transition underline">Aviso legal y privacidad</a>
+                <button type="button" id="srPrivacySettings" class="hover:text-emerald-700 transition underline">Preferencias de cookies</button>
                 <button onclick="openCityRequestModal()" class="hover:text-emerald-600 transition">Pedir ciudad</button>
                 <button onclick="openAdminModal()" class="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold px-3 py-1.5 rounded-xl transition shadow-sm">
                     <i class="fa-solid fa-lock text-[10px]"></i>
@@ -3553,6 +3551,111 @@ function closeHowItWorksModal() {
         });
     </script>
 
+    <!-- SuperRadar: preferencias de analítica -->
+    <style>
+      #srConsentPanel[hidden], #srConsentDetails[hidden] { display:none !important; }
+      #srConsentPanel { position:fixed; z-index:65; bottom:12px; left:12px; right:12px; margin:auto; max-width:480px; max-height:80vh; overflow:auto; background:#fff; border:1px solid #a7d8c6; border-radius:16px; padding:16px; box-shadow:0 6px 32px #0f172a26; color:#1e293b; font-size:13px; line-height:1.55; }
+      #srConsentPanel button { font:inherit; cursor:pointer; }
+      #srConsentPanel .srConsentChoice { flex:1; padding:10px 12px; border:1px solid #087f5b; border-radius:9px; background:#fff; color:#075c43; font-weight:700; }
+      #srConsentPanel .srConsentChoice:hover { background:#ecfdf5; }
+      #srConsentPanel button:focus-visible, #srConsentPanel a:focus-visible { outline:3px solid #087f5b; outline-offset:3px; }
+      #srConsentPanel a { color:#075c43; text-decoration:underline; }
+    </style>
+    <section id="srConsentPanel" aria-labelledby="srConsentTitle" hidden>
+      <h2 id="srConsentTitle" style="font-size:15px;font-weight:800;color:#075c43;margin:0 0 6px">Tu privacidad nos importa</h2>
+      <p>Usamos almacenamiento necesario para el funcionamiento de SuperRadar. Con tu permiso, utilizamos Google Analytics, Vercel Analytics y un contador propio para conocer el uso de la web. Puedes rechazar la analítica y seguir utilizando SuperRadar.</p>
+      <button id="srConsentInfo" type="button" aria-expanded="false" aria-controls="srConsentDetails" style="text-decoration:underline;color:#075c43;margin:8px 0">Información sobre cookies y almacenamiento</button>
+      <div id="srConsentDetails" hidden style="font-size:12px;margin:0 0 10px;padding:10px;background:#f0fdf4;border-radius:8px">
+        <p><strong>Necesario:</strong> Firebase gestiona la sesión y los datos de avisos; el almacenamiento local recuerda tus aportaciones, preferencias y caché del catálogo. La elección de analítica se guarda durante seis meses.</p>
+        <p style="margin-top:8px"><strong>Analítica opcional:</strong> Google Analytics usa las cookies _ga y _ga_* (configuradas para un máximo de 6 meses) para medir visitas e interacciones. Vercel Analytics mide tráfico sin cookies según su proveedor. El contador propio utiliza almacenamiento de sesión para evitar contar repetidamente una visita. No activamos publicidad personalizada.</p>
+        <p style="margin-top:8px"><a href="/legal.html#cookies">Política de cookies completa</a>. Proveedores: <a href="https://policies.google.com/privacy?hl=es" target="_blank" rel="noopener noreferrer">privacidad de Google</a> y <a href="https://vercel.com/legal/privacy-notice" target="_blank" rel="noopener noreferrer">privacidad de Vercel</a>. Puedes retirar el consentimiento en cualquier momento mediante «Preferencias de cookies» al pie de página.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="srRejectAnalytics" class="srConsentChoice" type="button">Rechazar analítica</button>
+        <button id="srAcceptAnalytics" class="srConsentChoice" type="button">Aceptar analítica</button>
+      </div>
+    </section>
+    <script id="srAnalyticsConsentScript">
+    (() => {
+      'use strict';
+      const ID = 'G-C9ZV48DCB3';
+      const KEY = 'sr_analytics_consent_v1';
+      const MAX_AGE = 180 * 24 * 60 * 60 * 1000;
+      let choice = null, started = false;
+      const panel = document.getElementById('srConsentPanel');
+      function readChoice() {
+        try {
+          const r = JSON.parse(localStorage.getItem(KEY) || 'null');
+          if (r && ['accepted','rejected'].includes(r.choice) && Number.isFinite(r.at) && r.at <= Date.now() && Date.now()-r.at < MAX_AGE) return r.choice;
+        } catch (_) {}
+        return null;
+      }
+      function eraseGoogleCookies() {
+        try {
+          const names = document.cookie.split(';').map(x=>x.trim().split('=')[0]).filter(n=>n==='_ga' || n.startsWith('_ga_'));
+          const domains = ['', location.hostname, '.superradar.es', 'superradar.es'];
+          for (const n of names) for (const domain of domains) {
+            document.cookie = n+'=; Max-Age=0; Path=/; SameSite=Lax'+(domain?'; Domain='+domain:'');
+          }
+        } catch (_) {}
+      }
+      window.srAnalyticsAllowed = () => choice === 'accepted';
+      function start() {
+        if (started || !window.srAnalyticsAllowed()) return;
+        started = true;
+        window['ga-disable-'+ID] = false;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = window.gtag || function(){window.dataLayer.push(arguments);};
+        window.gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+        window.gtag('consent','update',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+        window.gtag('js',new Date());
+        window.gtag('config',ID,{allow_google_signals:false,allow_ad_personalization_signals:false,cookie_expires:15552000,cookie_update:false,page_location:location.origin+location.pathname});
+        const google = document.createElement('script');
+        google.async = true;
+        google.src = 'https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(ID);
+        document.head.appendChild(google);
+        window.va = window.va || function(){(window.vaq=window.vaq||[]).push(arguments);};
+        const vercel = document.createElement('script');
+        vercel.async = true;
+        vercel.src = '/_vercel/insights/script.js';
+        document.head.appendChild(vercel);
+        window.dispatchEvent(new Event('sr-analytics-accepted'));
+      }
+      function select(next) {
+        const wasStarted = started;
+        choice = next;
+        try { localStorage.setItem(KEY, JSON.stringify({choice:next,at:Date.now()})); } catch (_) {}
+        panel.hidden = true;
+        if (next === 'accepted') { start(); return; }
+        window['ga-disable-'+ID] = true;
+        eraseGoogleCookies();
+        if (wasStarted) location.reload();
+      }
+      document.getElementById('srAcceptAnalytics').addEventListener('click',()=>select('accepted'));
+      document.getElementById('srRejectAnalytics').addEventListener('click',()=>select('rejected'));
+      document.getElementById('srPrivacySettings').addEventListener('click',()=>{panel.hidden=false;document.getElementById('srRejectAnalytics').focus();});
+      document.getElementById('srConsentInfo').addEventListener('click',e=>{
+        const details=document.getElementById('srConsentDetails');
+        details.hidden=!details.hidden;
+        e.currentTarget.setAttribute('aria-expanded',String(!details.hidden));
+      });
+      window.addEventListener('storage',e=>{
+        if (e.key===KEY || e.key===null) {
+          const next=readChoice();
+          if (next!==choice) {
+            choice=next;
+            if (next==='accepted') {panel.hidden=true;start();}
+            else {window['ga-disable-'+ID]=true;eraseGoogleCookies();if(started)location.reload();else panel.hidden=next!==null;}
+          }
+        }
+      });
+      choice=readChoice();
+      window['ga-disable-'+ID]=choice!=='accepted';
+      if(choice==='accepted') start();
+      else {eraseGoogleCookies();panel.hidden=choice=== 'rejected';}
+    })();
+    </script>
+
     <!-- Sincronización en la nube directa con Firebase de SuperRadar + Caché Instantánea -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -3644,9 +3747,10 @@ function closeHowItWorksModal() {
         }
 
         async function registerVisitInFirebase() {
-            if (!db) return;
+            if (!db || !window.srAnalyticsAllowed?.()) return;
             try {
                 await requireUser();
+                if (!window.srAnalyticsAllowed?.()) return;
                 if (!sessionStorage.getItem('sr_produccion_visit_counted')) {
                     sessionStorage.setItem('sr_produccion_visit_counted', 'true');
                     await secureWrite('visit', {});
@@ -3800,6 +3904,7 @@ function closeHowItWorksModal() {
                 updateCloudIndicator(false);
             }
         }
+        window.addEventListener('sr-analytics-accepted', () => registerVisitInFirebase());
         initCloudSync();
     </script>
 </body>
