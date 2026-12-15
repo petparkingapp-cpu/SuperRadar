@@ -183,6 +183,7 @@ const ACTIVE_CITIES = [
                         { id: 'merca_mlg_navarro_ledesma', chain: 'Mercadona', name: 'Mercadona - C. Navarro Ledesma, 175 (El Atabal)', zone: 'Málaga Capital' },
                         { id: 'merca_mlg_churriana', chain: 'Mercadona', name: 'Mercadona - Calle Dr. Ramos Acosta, 104 (Churriana)', zone: 'Málaga Capital' },
                         { id: 'merc_mal_nostrum', chain: 'Mercadona', name: 'Mercadona - C. Lugo (P.C. Málaga Nostrum)', zone: 'Málaga Capital' },
+                        { id: 'merca_mlg_campanillas', chain: 'Mercadona', name: 'Mercadona - C. Bratislava, s/n (Campanillas)', zone: 'Málaga Capital' },
 
                         // Mercadona en los municipios restantes
                         { id: 'merca_mlg_cartama', chain: 'Mercadona', name: 'Mercadona - Ctra. Cártama-Alhaurín, km 1 (Estación de Cártama)', zone: 'Cártama' },
